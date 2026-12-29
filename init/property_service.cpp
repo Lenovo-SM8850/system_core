@@ -1227,6 +1227,26 @@ static std::string GetVbmetaSize() {
     return std::to_string(size);
 }
 
+// A MediaTek bootloader patched with fenrir reports a locked, verified device by itself, so these
+// units pass without TrickyStore and PIF. Any other unlocked bootloader reports orange. Must run
+// before anything overrides the boot state. Only changes the default, the switches still work.
+static void SetSpoofDefaults() {
+    if (GetProperty("ro.boot.verifiedbootstate", "") != "green") return;
+    if (!StartsWith(GetProperty("ro.board.platform", ""), "mt") &&
+        !StartsWith(GetProperty("ro.hardware", ""), "mt")) {
+        return;
+    }
+
+    for (const char* name : {"ro.synkaeon.spoof.trickystore", "ro.synkaeon.spoof.pif"}) {
+        // Keep the value of a device that sets its own.
+        if (!GetProperty(name, "").empty()) continue;
+        std::string error;
+        if (PropertySetNoSocket(name, "false", &error) != PROP_SUCCESS) {
+            LOG(ERROR) << "Could not set '" << name << "': " << error;
+        }
+    }
+}
+
 static void SetSafetyNetProps() {
     std::string error;
     uint32_t res;
@@ -1505,6 +1525,10 @@ void PropertyLoadBootDefaults() {
             LOG(ERROR) << "Could not set '" << name << "' to '" << value
                        << "' while loading .prop files" << error;
         }
+    }
+
+    if (!IsRecoveryMode()) {
+        SetSpoofDefaults();
     }
 
     // Weaken property override security during execution of the vendor init extension
